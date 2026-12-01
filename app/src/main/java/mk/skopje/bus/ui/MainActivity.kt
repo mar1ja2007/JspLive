@@ -35,6 +35,7 @@ class MainActivity : Activity() {
         val scroll = ScrollView(this).apply { addView(content) }
         root.add(scroll, h = 0, weight = 1f)
         setContentView(root)
+        if (savedInstanceState == null) Repo.resetDayOverride() // рачниот избор на ден важи само до следното отворање
 
         content.add(emptyNote("⏳ Се вчитува возниот ред на ЈСП…\n(првиот пат се симнуваат податоците, може да потрае до една минута)"))
         Repo.ensure(this) { err -> render(err); BusWidget.refreshAll(this) }
@@ -59,36 +60,57 @@ class MainActivity : Activity() {
         if (day.outsideFeed) content.add(text("ℹ️ Податоците важат до ${Schedule.fromYmd(s.feedEnd).format(SHORT_DATE)} – " +
                 "прикажан е возниот ред за сличен ден. Освежи ги податоците подолу.", 13f, false, C.SUB))
 
-        // Омилена постојка
-        Repo.favoriteResolved(this)?.let { (r, key, stop) ->
-            val v = s.variant(r, key)!!
-            val deps = s.departures(v, stop, day).filter { it.time >= nowSec() - 30 }.take(3)
-            val c = card()
-            val row = hbox()
-            row.add(lineBadge(s.g.routeShort[r], s.g.routeColor[r]), ViewGroup.LayoutParams.WRAP_CONTENT)
-            row.add(vbox().apply {
-                setPadding(dp(12), 0, 0, 0)
-                add(text("⭐ " + s.g.stopNames[stop], 16f, true))
-                add(text("→ " + v.headsign, 13f, false, C.SUB))
-            }, 0, weight = 1f)
-            c.add(row)
-            c.add(text(if (deps.isEmpty()) "Нема повеќе поаѓања денес"
-                else deps.joinToString("   ") { hhmm(it.time) }, 22f, true, C.TEXT), top = dp(8))
-            deps.firstOrNull()?.let { c.add(text("Следен " + inMinutes(it.time), 14f, true, C.GREEN)) }
-            c.setOnClickListener { openTimetable(r, key, stop) }
-            content.add(c, top = dp(4))
-        }
-
         // Од – до
         val plan = card().apply {
             add(text("📍 Сакам да стигнам од – до", 17f, true))
             add(text("Кои автобуси одат таму, каде да се качам и на која постојка да се симнам", 13f, false, C.SUB))
             setOnClickListener { startActivity(Intent(this@MainActivity, PlannerActivity::class.java)) }
         }
-        content.add(plan, top = dp(12))
+        content.add(plan, top = dp(4))
+
+        // Омилени
+        content.add(text("Омилени", 20f, true), top = dp(20))
+        val favs = Repo.favorites(this).mapNotNull { f -> Repo.resolve(f)?.let { f to it } }
+        val favCard = card().apply { setPadding(0, 0, 0, 0) }
+        if (favs.isEmpty()) {
+            favCard.add(text("Отвори линија или постојка и притисни ☆ „Додај во омилени“. Првата омилена се прикажува на виџетот.",
+                14f, false, C.SUB).apply { setPadding(dp(16), dp(14), dp(16), dp(14)) })
+        }
+        val now = nowSec()
+        favs.forEachIndexed { i, (f, res) ->
+            val (r, key, stop) = res
+            val v = s.variant(r, key)!!
+            val deps = s.departures(v, stop, day).filter { it.time >= now - 30 }.take(2)
+            val row = hbox().apply { setPadding(dp(14), dp(12), dp(14), dp(12)) }
+            row.add(lineBadge(s.g.routeShort[r], s.g.routeColor[r], 16f), ViewGroup.LayoutParams.WRAP_CONTENT)
+            row.add(vbox().apply {
+                setPadding(dp(12), 0, dp(8), 0)
+                add(text(s.g.stopNames[stop], 15f, true).apply { maxLines = 1 })
+                add(text("→ " + v.headsign + if (i == 0) "  · на виџет" else "", 12f, false, C.SUB).apply { maxLines = 1 })
+            }, 0, weight = 1f)
+            row.add(vbox().apply {
+                gravity = Gravity.END
+                add(text(if (deps.isEmpty()) "—" else deps.joinToString(" · ") { hhmm(it.time) }, 16f, true).apply { gravity = Gravity.END })
+                add(text(deps.firstOrNull()?.let { inMinutes(it.time, now) } ?: "нема денес", 12f, true,
+                    if (deps.isEmpty()) C.SUB else C.GREEN).apply { gravity = Gravity.END })
+            }, ViewGroup.LayoutParams.WRAP_CONTENT)
+            row.setOnClickListener { openTimetable(r, key, stop) }
+            row.setOnLongClickListener {
+                AlertDialog.Builder(this).setTitle(s.g.routeShort[r] + " · " + s.g.stopNames[stop])
+                    .setItems(arrayOf("📌 Прикажи на виџет (стави прва)", "Отстрани од омилени")) { _, w ->
+                        if (w == 0) Repo.moveFavoriteToTop(this, f) else Repo.toggleFavorite(this, f)
+                        BusWidget.refreshAll(this); render(null)
+                    }.show()
+                true
+            }
+            favCard.add(row)
+            if (i < favs.size - 1) favCard.divider()
+        }
+        content.add(favCard, top = dp(6))
+        if (favs.size > 1) content.add(text("Задржи прст на омилена за да ја ставиш на виџет или да ја отстраниш.", 12f, false, C.SUB), top = dp(4))
 
         // Линии
-        content.add(text("Линии", 20f, true), top = dp(20))
+        content.add(text("Линии", 20f, true), top = dp(22))
         val cols = 5
         val grid = GridLayout(this).apply { columnCount = cols }
         for (r in s.routesSorted) {
@@ -110,7 +132,7 @@ class MainActivity : Activity() {
         val updTxt = if (upd == 0L) "—" else Instant.ofEpochMilli(upd).atZone(ZoneId.systemDefault()).toLocalDate().format(SHORT_DATE)
         info.add(text("Податоци: официјален GTFS возен ред на ЈСП Скопје\nСимнати: $updTxt · важат до ${Schedule.fromYmd(s.feedEnd).format(SHORT_DATE)}", 13f, false, C.SUB))
         info.add(text("Виџет: долго притисни празно место на почетниот екран → Виџети → „Бус Скопје“. " +
-                "Во возниот ред на постојка притисни „Прикажи на виџет“.", 13f, false, C.SUB), top = dp(8))
+                "Виџетот ја прикажува првата омилена.", 13f, false, C.SUB), top = dp(8))
         if (android.os.Build.VERSION.SDK_INT >= 31 && BusWidget.hasWidgets(this) && !BusWidget.canExact(this)) {
             info.add(pill("⏰ Дозволи точно освежување на виџетот", false) {
                 runCatching {

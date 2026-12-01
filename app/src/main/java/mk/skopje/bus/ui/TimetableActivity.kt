@@ -11,7 +11,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Toast
 import mk.skopje.bus.core.Schedule
-import mk.skopje.bus.data.Favorite
 import mk.skopje.bus.data.Repo
 import mk.skopje.bus.widget.BusWidget
 
@@ -67,12 +66,24 @@ class TimetableActivity : Activity() {
             top.add(text(hhmm(next[0].time) + "  ·  " + inMinutes(next[0].time, now), 30f, true, C.GREEN))
             if (next.size > 1) top.add(text("потоа: " + next.drop(1).take(4).joinToString("   ") { hhmm(it.time) }, 16f, false, C.TEXT))
         }
-        top.add(pill("📌 Прикажи на виџет") {
-            Repo.setFavorite(this, Favorite(s.g.routeIds[route], key, s.g.stopIds[stop]))
+        val fav = Repo.favOf(route, key, stop)!!
+        val isFav = Repo.isFavorite(this, fav)
+        val btns = hbox()
+        btns.add(pill(if (isFav) "★ Во омилени" else "☆ Додај во омилени", isFav) {
+            val now = Repo.toggleFavorite(this, fav)
+            BusWidget.refreshAll(this)
+            Toast.makeText(this, if (now) "Додадено во омилени" else "Отстрането од омилени", Toast.LENGTH_SHORT).show()
+            render(s)
+        }, ViewGroup.LayoutParams.WRAP_CONTENT)
+        btns.add(android.view.View(this), dp(8), 1)
+        btns.add(pill("📌 На виџет", false) {
+            if (!Repo.isFavorite(this, fav)) Repo.toggleFavorite(this, fav)
+            Repo.moveFavoriteToTop(this, fav)
             BusWidget.refreshAll(this)
             Toast.makeText(this, "Виџетот ќе ја прикажува оваа постојка", Toast.LENGTH_SHORT).show()
             render(s)
-        }, top = dp(14))
+        }, ViewGroup.LayoutParams.WRAP_CONTENT)
+        top.add(btns, top = dp(14))
         content.add(top)
 
         // Цел возен ред по часови

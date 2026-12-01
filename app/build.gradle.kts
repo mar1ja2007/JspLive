@@ -11,15 +11,27 @@ android {
         applicationId = "mk.skopje.bus"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
+    }
+
+    // Постојан клуч: секој нов APK се инсталира како ажурирање (поставките остануваат).
+    signingConfigs {
+        create("bus") {
+            storeFile = file("bus-release.jks")
+            storePassword = "skopjebus123"
+            keyAlias = "bus"
+            keyPassword = "skopjebus123"
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            // потпишано со debug клучот за лесна инсталација (sideload)
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("bus")
+        }
+        debug {
+            signingConfig = signingConfigs.getByName("bus")
         }
     }
 

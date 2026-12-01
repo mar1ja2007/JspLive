@@ -145,6 +145,20 @@ class Schedule(val g: GtfsData) {
         return out
     }
 
+    /** Поаѓања од почетната постојка на секое патување во насоката (time = поаѓање од почетна). */
+    fun tripDepartures(v: Variant, day: ServiceDay): List<Departure> {
+        val out = ArrayList<Departure>()
+        for (t in v.trips) {
+            val a = g.tripOffset[t]
+            if (g.tripOffset[t + 1] - a < 2) continue
+            val tm = g.stDep[a]
+            if (day.active[g.tripService[t]]) out.add(Departure(tm, t, g.tripHeadsign[t]))
+            if (day.activePrev[g.tripService[t]] && tm >= 86400) out.add(Departure(tm - 86400, t, g.tripHeadsign[t]))
+        }
+        out.sortBy { it.time }
+        return out
+    }
+
     // ---------- Постојки по име ----------
 
     /** Уникатни имиња на постојки → сите stop индекси со тоа име. */

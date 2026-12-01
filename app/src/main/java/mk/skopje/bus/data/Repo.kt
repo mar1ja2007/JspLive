@@ -52,24 +52,65 @@ object Repo {
     fun customUrl(ctx: Context): String? = prefs(ctx).getString("url", null)?.takeIf { it.isNotBlank() }
     fun setCustomUrl(ctx: Context, url: String?) = prefs(ctx).edit().putString("url", url).apply()
 
-    // ----- тип на ден (рачно) -----
-    fun dayOverride(ctx: Context): DayType =
-        runCatching { DayType.valueOf(prefs(ctx).getString("day", "AUTO")!!) }.getOrDefault(DayType.AUTO)
+    // ----- тип на ден (рачно, важи само додека е отворена апликацијата) -----
+    @Volatile private var sessionDay: DayType = DayType.AUTO
 
-    fun setDayOverride(ctx: Context, t: DayType) = prefs(ctx).edit().putString("day", t.name).apply()
+    @Suppress("UNUSED_PARAMETER")
+    fun dayOverride(ctx: Context): DayType = sessionDay
 
-    fun today(ctx: Context, date: LocalDate = LocalDate.now()): ServiceDay? =
-        schedule?.serviceDay(date, dayOverride(ctx))
+    @Suppress("UNUSED_PARAMETER")
+    fun setDayOverride(ctx: Context, t: DayType) { sessionDay = t }
 
-    // ----- омилена за виџет -----
-    fun favorite(ctx: Context): Favorite? {
+    fun resetDayOverride() { sessionDay = DayType.AUTO }
+
+    /** Возен ред за денес; виџетот секогаш користи автоматски тип на ден (auto = true). */
+    fun today(ctx: Context, date: LocalDate = LocalDate.now(), auto: Boolean = false): ServiceDay? =
+        schedule?.serviceDay(date, if (auto) DayType.AUTO else dayOverride(ctx))
+
+    // ----- омилени (првата се прикажува на виџетот) -----
+    fun favorites(ctx: Context): List<Favorite> {
         val p = prefs(ctx)
-        val r = p.getString("fav_route", null) ?: return null
-        return Favorite(r, p.getString("fav_var", "")!!, p.getString("fav_stop", "")!!)
+        val raw = p.getString("favs", null)
+        if (raw == null) { // стара верзија: една омилена
+            val r = p.getString("fav_route", null) ?: return emptyList()
+            return listOf(Favorite(r, p.getString("fav_var", "")!!, p.getString("fav_stop", "")!!))
+        }
+        if (raw.isEmpty()) return emptyList()
+        return raw.split('\n').mapNotNull { line ->
+            val x = line.split('\t'); if (x.size == 3) Favorite(x[0], x[1], x[2]) else null
+        }
     }
 
-    fun setFavorite(ctx: Context, f: Favorite) = prefs(ctx).edit()
-        .putString("fav_route", f.routeId).putString("fav_var", f.variantKey).putString("fav_stop", f.stopId).apply()
+    private fun saveFavs(ctx: Context, list: List<Favorite>) = prefs(ctx).edit()
+        .putString("favs", list.joinToString("\n") { "${it.routeId}\t${it.variantKey}\t${it.stopId}" }).apply()
+
+    fun isFavorite(ctx: Context, f: Favorite) = favorites(ctx).contains(f)
+
+    /** Додава или отстранува; враќа true ако сега е омилена. */
+    fun toggleFavorite(ctx: Context, f: Favorite): Boolean {
+        val l = favorites(ctx).toMutableList()
+        val now = if (l.remove(f)) false else { l.add(f); true }
+        saveFavs(ctx, l)
+        return now
+    }
+
+    fun moveFavoriteToTop(ctx: Context, f: Favorite) {
+        val l = favorites(ctx).toMutableList(); l.remove(f); l.add(0, f); saveFavs(ctx, l)
+    }
+
+    /** Favorite → (линија, клуч на насока, постојка) според тековните податоци. */
+    fun resolve(f: Favorite): Triple<Int, String, Int>? {
+        val s = schedule ?: return null
+        val r = s.g.routeIds.indexOf(f.routeId); if (r < 0) return null
+        val st = s.g.stopIds.indexOf(f.stopId); if (st < 0) return null
+        if (s.variant(r, f.variantKey) == null) return null
+        return Triple(r, f.variantKey, st)
+    }
+
+    fun favOf(r: Int, key: String, stop: Int): Favorite? {
+        val s = schedule ?: return null
+        return Favorite(s.g.routeIds[r], key, s.g.stopIds[stop])
+    }
 
     // ----- вчитување -----
 
@@ -156,12 +197,6 @@ object Repo {
         }
     }
 
-    fun favoriteResolved(ctx: Context): Triple<Int, String, Int>? {
-        val s = schedule ?: return null
-        val f = favorite(ctx) ?: return null
-        val r = s.g.routeIds.indexOf(f.routeId); if (r < 0) return null
-        val st = s.g.stopIds.indexOf(f.stopId); if (st < 0) return null
-        if (s.variant(r, f.variantKey) == null) return null
-        return Triple(r, f.variantKey, st)
-    }
+    fun favoriteResolved(ctx: Context): Triple<Int, String, Int>? =
+        favorites(ctx).firstNotNullOfOrNull { resolve(it) }
 }

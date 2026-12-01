@@ -34,7 +34,7 @@ fun Activity.setupWindow() {
 }
 
 /** Црвено заглавие со часовник, датум и тип на ден. */
-fun Activity.header(title: String? = null, back: Boolean = false, onDayChanged: () -> Unit): LinearLayout {
+fun Activity.header(title: String? = null, back: Boolean = false, showDay: Boolean = true, onDayChanged: () -> Unit): LinearLayout {
     val h = vbox(16).apply { setBackgroundColor(C.PRIMARY) }
     val top = hbox()
     if (back) top.add(text("‹", 30f, true, Color.WHITE).apply {
@@ -58,13 +58,13 @@ fun Activity.header(title: String? = null, back: Boolean = false, onDayChanged: 
     refresh()
     dayTv.setOnClickListener {
         val types = DayType.values()
-        AlertDialog.Builder(this).setTitle("Кој возен ред да се прикаже?")
+        AlertDialog.Builder(this).setTitle("Кој возен ред да се прикаже? (до следното отворање)")
             .setSingleChoiceItems(types.map { it.label }.toTypedArray(), types.indexOf(Repo.dayOverride(this))) { d, i ->
                 Repo.setDayOverride(this, types[i]); d.dismiss(); refresh(); onDayChanged()
                 BusWidget.refreshAll(this)
             }.show()
     }
-    h.add(dayTv, ViewGroup.LayoutParams.WRAP_CONTENT, top = dp(8))
+    if (showDay) h.add(dayTv, ViewGroup.LayoutParams.WRAP_CONTENT, top = dp(8))
     return h
 }
 
@@ -73,7 +73,7 @@ fun Activity.dayLabel(day: ServiceDay?): String {
     val auto = Repo.dayOverride(this) == DayType.AUTO
     val sb = StringBuilder("🗓 ").append(day.dayType.label)
     if (auto && day.holidayName != null) sb.append(" · ").append(day.holidayName)
-    if (!auto) sb.append(" (рачно)")
+    if (!auto) sb.append(" (рачно избрано)")
     return sb.toString()
 }
 

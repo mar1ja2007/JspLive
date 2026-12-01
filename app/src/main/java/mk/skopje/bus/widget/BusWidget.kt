@@ -70,7 +70,7 @@ class BusWidget : AppWidgetProvider() {
             } else {
                 val (r, key, stop) = fav
                 val v = s.variant(r, key)!!
-                val day = Repo.today(ctx)!!
+                val day = Repo.today(ctx, auto = true)!!
                 val now = nowSec()
                 val deps = s.departures(v, stop, day).filter { it.time >= now - 30 }.take(4)
                 rv.setViewVisibility(R.id.w_line, View.VISIBLE)
